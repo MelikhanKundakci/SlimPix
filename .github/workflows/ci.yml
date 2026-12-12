@@ -74,7 +74,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           echo "PKG_CONFIG_PATH=$GITHUB_WORKSPACE/third_party/heif/lib/pkgconfig:$GITHUB_WORKSPACE/third_party/heif/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-L native=$GITHUB_WORKSPACE/third_party/heif/lib -C target-feature=+crt-static -l stdc++ -l de265" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-L native=$GITHUB_WORKSPACE/third_party/heif/lib -l stdc++ -l de265" >> "$GITHUB_ENV"
 
       - name: Install static libheif via vcpkg (Windows)
         if: runner.os == 'Windows'
