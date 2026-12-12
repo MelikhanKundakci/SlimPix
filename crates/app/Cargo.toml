@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "Fast native desktop image compressor (offline Squoosh alternative)"
 
+[features]
+default = []
+heic = ["slimpix-core/heic"]
+
 [dependencies]
 slimpix-core = { path = "../core" }
 image.workspace = true
