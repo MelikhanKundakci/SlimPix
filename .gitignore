@@ -1,0 +1,9 @@
+target/
+Cargo.lock
+.commandcode/
+.claude/
+.cursor/
+.vscode/
+.idea/
+.DS_Store
+*.log

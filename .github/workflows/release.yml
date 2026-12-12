@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            archive: zip
+            features: "--features heic"
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            archive: tar.gz
+            features: ""
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            archive: tar.gz
+            features: ""
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            archive: tar.gz
+            features: "--features heic"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libgtk-3-dev \
+            cmake \
+            pkg-config
+
+      - name: Restore static libheif cache (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        id: libheif-cache
+        with:
+          path: ${{ github.workspace }}/third_party/heif
+          key: libheif-static-v1-17-decoder-only
+
+      - name: Build static libde265 + libheif (Linux, cache miss)
+        if: runner.os == 'Linux' && steps.libheif-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          PREFIX="$GITHUB_WORKSPACE/third_party/heif"
+          mkdir -p "$PREFIX/src" && cd "$PREFIX/src"
+          git clone --depth 1 --branch v1.0.15 https://github.com/strukturag/libde265.git
+          cmake -S libde265 -B libde265/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DENABLE_ENCODER=OFF \
+            -DENABLE_DECODER=ON \
+            -DENABLE_SDL=OFF
+          cmake --build libde265/build -j"$(nproc)" --target install
+          git clone --depth 1 --branch v1.17.6 https://github.com/strukturag/libheif.git
+          cmake -S libheif -B libheif/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DCMAKE_PREFIX_PATH="$PREFIX" \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DWITH_LIBDE265=ON \
+            -DWITH_X265=OFF \
+            -DWITH_AOM_DECODER=OFF \
+            -DWITH_DAV1D=OFF \
+            -DWITH_RAV1E=OFF \
+            -DWITH_SvtEnc=OFF \
+            -DWITH_EXAMPLES=OFF \
+            -DWITH_TESTS=OFF
+          cmake --build libheif/build -j"$(nproc)" --target install
+
+      - name: Export libheif paths (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          echo "PKG_CONFIG_PATH=$GITHUB_WORKSPACE/third_party/heif/lib/pkgconfig:$GITHUB_WORKSPACE/third_party/heif/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-L native=$GITHUB_WORKSPACE/third_party/heif/lib -C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: Install static libheif via vcpkg (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          vcpkg install libheif:x64-windows-static-md libde265:x64-windows-static-md --triplet x64-windows-static-md
+          echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add macOS x86_64 target
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: rustup target add x86_64-apple-darwin
+
+      - name: Add target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache cargo registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }} ${{ matrix.features }} -p slimpix
+
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/slimpix.exe" dist/
+          cp README.md dist/ 2>/dev/null || true
+          cd dist && 7z a "../slimpix-${{ github.ref_name }}-${{ matrix.target }}.zip" ./*
+
+      - name: Package (macOS app bundle)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          APP="dist/SlimPix.app"
+          mkdir -p "$APP/Contents/MacOS"
+          cp "target/${{ matrix.target }}/release/slimpix" "$APP/Contents/MacOS/slimpix"
+          cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
+          cp README.md "$APP/Contents/" 2>/dev/null || true
+          # Ad-hoc sign so Gatekeeper gives a clean (but overridable) prompt.
+          codesign --force --deep --sign - "$APP" || true
+          tar -czf "slimpix-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" -C dist SlimPix.app
+
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz' && runner.os != 'macOS'
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/slimpix" dist/
+          cp README.md dist/ 2>/dev/null || true
+          tar -czf "slimpix-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" -C dist .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slimpix-${{ github.ref_name }}-${{ matrix.target }}
+          path: slimpix-${{ github.ref_name }}-${{ matrix.target }}.*
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum slimpix-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/slimpix-*
+            artifacts/SHA256SUMS.txt
