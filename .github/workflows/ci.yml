@@ -45,7 +45,7 @@ jobs:
           mkdir -p "$PREFIX/src" && cd "$PREFIX/src"
           # libde265 (decoder-only, static)
           git clone --depth 1 --branch v1.0.15 https://github.com/strukturag/libde265.git
-          cmake -S libde265 -B libde265/build \
+          cmake -S libde265 -B libde265/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PREFIX" \
             -DBUILD_SHARED_LIBS=OFF \
@@ -55,7 +55,7 @@ jobs:
           cmake --build libde265/build -j"$(nproc)" --target install
           # libheif (decoder-only, static; no x265/encoders/examples)
           git clone --depth 1 --branch v1.17.6 https://github.com/strukturag/libheif.git
-          cmake -S libheif -B libheif/build \
+          cmake -S libheif -B libheif/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PREFIX" \
             -DCMAKE_PREFIX_PATH="$PREFIX" \
